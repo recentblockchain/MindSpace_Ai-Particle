@@ -123,9 +123,9 @@ async function load() {
   for (const [id, item] of Object.entries(tracks)) track.add(new Option(item.label, id));
 
   const artworkIds = Object.keys(works);
-  const trackIds = Object.keys(tracks).filter(id => id !== 'reference');
+  const trackIds = Object.keys(tracks);
   const shuffle = byId('shuffle');
-  let trackDeck = [], artworkDeck = [], pendingArtwork, segmentStart;
+  let trackDeck = [], artworkDeck = [], segmentStart, pairRequest = 0;
   let showRunning = false, audioContext, analyser, samples, spectrum, tone, panner;
   let audioPlaying = false;
   let lastAudioTime, flow = 0, baseline = 0, pulse = 0;
@@ -155,9 +155,10 @@ async function load() {
   }
 
   function applyArtworkSound(sampleImage = false) {
-    const work = works[pendingArtwork ?? artwork.value];
+    const work = works[artwork.value];
     const {rate, cutoff, pan} = soundProfiles[work.group];
-    player.defaultPlaybackRate = player.playbackRate = rate + rateVariation;
+    const original = track.value === 'reference';
+    player.defaultPlaybackRate = player.playbackRate = original ? 1 : rate + rateVariation;
     if (!tone) return;
     let brightness = .5, warmth = 0;
     if (sampleImage && colors && image.naturalWidth) {
@@ -173,8 +174,8 @@ async function load() {
       warmth = temperature/(256*255);
     }
     const now = audioContext.currentTime;
-    tone.frequency.setTargetAtTime(cutoff*(.65+brightness*.9),now,.12);
-    panner?.pan.setTargetAtTime(pan+warmth*.45,now,.12);
+    tone.frequency.setTargetAtTime(original ? 20000 : cutoff*(.65+brightness*.9),now,.12);
+    panner?.pan.setTargetAtTime(original ? 0 : pan+warmth*.45,now,.12);
   }
 
   function advanceWithAudio() {
@@ -231,25 +232,42 @@ async function load() {
   }
 
   async function startRandomPair() {
+    const request = ++pairRequest;
     if (!trackDeck.length) trackDeck = shuffled(trackIds, track.value);
-    const nextArtwork = randomArtwork(pendingArtwork ?? artwork.value);
-    pendingArtwork = nextArtwork;
+    artwork.value = randomArtwork(artwork.value);
     segmentStart = undefined;
     audioPlaying = false;
     flow = 0;
+    lastAudioTime = undefined;
+    baseline = pulse = 0;
+    player.pause();
+    referenceFilm.pause();
     track.value = trackDeck.shift();
-    player.src = media(tracks[track.value].file) + '#t=' + Math.floor(Math.random()*45);
+    player.removeAttribute('src');
+    player.load();
     showRunning = true;
     rateVariation = (Math.random()-.5)*.08;
-    applyArtworkSound();
-    const work = works[nextArtwork];
-    new Image().src = media(work.animated && still ? work.poster : work.file);
+    display();
     shuffle.textContent = 'Shuffle again';
-    status.textContent = '';
+    status.textContent = 'Preparing artwork and music…';
+    try {
+      await image.decode();
+    } catch {
+      if (request !== pairRequest) return;
+      showRunning = false;
+      status.textContent = 'The selected artwork could not load. Select Shuffle again to retry.';
+      return;
+    }
+    if (request !== pairRequest || !gallery.open) return;
+    if (!particles.length) sampleParticles();
+    player.src = media(tracks[track.value].file) + '#t=' + Math.floor(Math.random()*45);
+    applyArtworkSound(true);
     try {
       await player.play();
     } catch (error) {
-      if (error.name !== 'AbortError') status.textContent = 'Press Play to start the selected recording.';
+      if (request === pairRequest && error.name !== 'AbortError') {
+        status.textContent = 'Press Play to start the selected recording.';
+      }
     }
   }
 
@@ -282,11 +300,8 @@ async function load() {
   player.addEventListener('playing', () => {
     audioPlaying = true;
     status.textContent = '';
-    if (showRunning && pendingArtwork) {
+    if (showRunning && segmentStart === undefined) {
       segmentStart = player.currentTime;
-      artwork.value = pendingArtwork;
-      pendingArtwork = undefined;
-      display();
     }
   });
   for (const event of ['pause','waiting','ended','error','emptied']) {
@@ -294,7 +309,7 @@ async function load() {
   }
   player.addEventListener('timeupdate', advanceWithAudio);
   player.addEventListener('seeked', () => {
-    if (showRunning && !pendingArtwork) segmentStart = player.currentTime;
+    if (showRunning && segmentStart !== undefined) segmentStart = player.currentTime;
   });
   player.addEventListener('ended', () => { if (showRunning) startRandomPair(); });
   player.addEventListener('error', () => {
@@ -304,8 +319,8 @@ async function load() {
   artwork.onchange = display;
   motion.onclick = () => { still = !still; display(); };
   track.onchange = () => {
+    pairRequest++;
     showRunning = false;
-    pendingArtwork = undefined;
     segmentStart = undefined;
     flow = 0;
     shuffle.textContent = 'Start random show';
@@ -321,11 +336,8 @@ async function load() {
   };
   image.onerror = () => { status.textContent = 'The selected artwork could not load.'; };
   image.onload = () => {
-    sampleParticles();
-    if (showRunning && !pendingArtwork) applyArtworkSound(true);
-    if (showRunning && !reduceMotion.matches) {
-      image.animate([{opacity:.35},{opacity:1}],{duration:550,easing:'ease-out'});
-    }
+    if (!particles.length) sampleParticles();
+    if (showRunning && segmentStart !== undefined) applyArtworkSound(true);
   };
   byId('fullscreen').onclick = async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
