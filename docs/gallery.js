@@ -13,12 +13,35 @@ const soundProfiles = {
   Krasner: {rate:1.01, cutoff:2700, pan:0},
 };
 const cloud = byId('particles'), brush = cloud.getContext('2d');
-const particles = Array.from({length:1100}, () => ({
-  x: Math.random(), y: (Math.random() + Math.random() - 1),
-  phase: Math.random() * Math.PI * 2, size: .5 + Math.random() * 1.8,
-}));
+const stage = cloud.parentElement;
+const raster = document.createElement('canvas');
+raster.width = raster.height = 72;
+const pixels = raster.getContext('2d', {willReadFrequently:true});
+let particles = [];
 
-function paintParticles(energy, time) {
+function sampleParticles() {
+  if (!pixels || !image.naturalWidth) return;
+  pixels.clearRect(0,0,72,72);
+  pixels.drawImage(image,0,0,72,72);
+  const data = pixels.getImageData(0,0,72,72).data;
+  particles = [];
+  for (let row = 0; row < 72; row++) {
+    for (let column = 0; column < 72; column++) {
+      const offset = 4*(row*72+column);
+      const red = data[offset], green = data[offset+1], blue = data[offset+2];
+      const light = Math.max(red,green,blue)/255;
+      if (data[offset+3] < 32 || light < .07) continue;
+      const x = (column + Math.random()) / 72;
+      const y = (row + Math.random()) / 36 - 1;
+      particles.push({
+        x, y, light, phase: Math.random()*Math.PI*2,
+        color: `rgb(255,${Math.round(25+green*.73+light*30)},${Math.round(blue*.35)})`,
+      });
+    }
+  }
+}
+
+function paintParticles(bass, mids, treble, energy, time) {
   if (!brush) return;
   const width = cloud.clientWidth, height = cloud.clientHeight;
   if (cloud.width !== width || cloud.height !== height) {
@@ -26,14 +49,20 @@ function paintParticles(energy, time) {
     cloud.height = height;
   }
   brush.clearRect(0,0,width,height);
-  for (const {x,y,phase,size} of particles) {
-    const wave = Math.sin(x*8 - time*1.7 + y) + .4*Math.sin(x*17 + time*2);
-    const radius = size*(1 + energy);
-    const center = .5 + wave*(.055+energy*.06);
-    const spread = (.065+energy*.11)*(.45+Math.sin(Math.PI*x));
-    brush.globalAlpha = (.13+.62*energy)*Math.sin(Math.PI*x)*(1-Math.abs(y));
-    brush.fillStyle = y < -.1 ? '#ff4424' : (y > .28 ? '#ffc047' : '#fff29b');
-    brush.fillRect(width*(.07+x*.86)+Math.sin(phase+time)*4,height*(center+y*spread),radius,radius);
+  for (const {x,y,phase,color,light} of particles) {
+    const envelope = Math.sin(Math.PI*x);
+    const fold = x*11 - time*1.8 + y*2;
+    const center = .5 + Math.sin(fold)*(.055+mids*.16);
+    const spread = (.055+bass*.18)*envelope;
+    const scatter = Math.sin(phase+time*5)*treble*.055;
+    const size = .55+light*.85+treble*.8;
+    brush.globalAlpha = Math.min(1,(.13+energy*.8)*envelope*light*(1.1-Math.abs(y)*.65));
+    brush.fillStyle = color;
+    brush.fillRect(
+      width*(.5+(x-.5)*(.57+bass*.19)+Math.cos(fold)*y*.14+scatter),
+      height*(center+y*spread+scatter),
+      size,size,
+    );
   }
   brush.globalAlpha = 1;
 }
@@ -71,7 +100,8 @@ async function load() {
   const artworkIds = Object.keys(works), trackIds = Object.keys(tracks);
   const shuffle = byId('shuffle');
   let trackDeck = [], artworkDeck = [], pendingArtwork, segmentStart;
-  let showRunning = false, audioContext, analyser, samples, tone, panner;
+  let showRunning = false, audioContext, analyser, samples, spectrum, tone, panner;
+  let audioPlaying = false;
   let rateVariation = 0;
   const colorSample = document.createElement('canvas');
   colorSample.width = colorSample.height = 16;
@@ -80,7 +110,11 @@ async function load() {
   function display() {
     const work = works[artwork.value];
     image.alt = work.label;
-    image.src = media(work.animated && still ? work.poster : work.file);
+    const next = media(work.animated && still ? work.poster : work.file);
+    if (image.getAttribute('src') !== next) {
+      particles = [];
+      image.src = next;
+    }
     motion.hidden = !work.animated;
     motion.textContent = still ? 'Play animation' : 'Show still frame';
     byId('caption').textContent = work.label;
@@ -126,17 +160,37 @@ async function load() {
   function reactToAudio() {
     if (!analyser) return;
     requestAnimationFrame(reactToAudio);
-    if (!showRunning || player.paused || player.ended || reduceMotion.matches) {
+    advanceWithAudio();
+    if (!audioPlaying || player.paused || player.seeking || player.ended ||
+        player.muted || player.volume === 0 ||
+        reduceMotion.matches || !particles.length) {
+      stage.classList.remove('audio-reactive');
       image.style.removeProperty('--audio-scale');
       brush?.clearRect(0,0,cloud.width,cloud.height);
       return;
     }
-    advanceWithAudio();
     analyser.getFloatTimeDomainData(samples);
+    analyser.getByteFrequencyData(spectrum);
     const power = samples.reduce((sum, sample) => sum + sample * sample, 0);
     const rms = Math.sqrt(power / samples.length);
-    image.style.setProperty('--audio-scale', String(1 + Math.min(.055,rms*.16)));
-    paintParticles(Math.min(1,rms*6),player.currentTime);
+    const binHz = audioContext.sampleRate/analyser.fftSize;
+    const bandLevel = (low, high) => {
+      const start = Math.max(1,Math.ceil(low/binHz));
+      const end = Math.min(spectrum.length,Math.ceil(high/binHz));
+      let sum = 0;
+      for (let bin = start; bin < end; bin++) sum += spectrum[bin];
+      return end > start ? sum/((end-start)*255) : 0;
+    };
+    const energy = Math.min(1,rms*5*player.volume);
+    stage.classList.add('audio-reactive');
+    image.style.setProperty('--audio-scale', String(1 + energy*.04));
+    paintParticles(
+      bandLevel(35,220)*energy,
+      bandLevel(220,1800)*energy,
+      bandLevel(1800,7500)*energy,
+      energy,
+      player.currentTime,
+    );
   }
 
   async function startRandomPair() {
@@ -144,6 +198,7 @@ async function load() {
     const nextArtwork = randomArtwork(pendingArtwork ?? artwork.value);
     pendingArtwork = nextArtwork;
     segmentStart = undefined;
+    audioPlaying = false;
     track.value = trackDeck.shift();
     player.src = media(tracks[track.value].file) + '#t=' + Math.floor(Math.random()*45);
     showRunning = true;
@@ -160,14 +215,17 @@ async function load() {
     }
   }
 
-  shuffle.onclick = () => {
+  function resumeAudio() {
     if (!audioContext && window.AudioContext) {
       audioContext = new AudioContext();
       analyser = audioContext.createAnalyser();
-      analyser.fftSize = 512;
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = .55;
       samples = new Float32Array(analyser.fftSize);
+      spectrum = new Uint8Array(analyser.frequencyBinCount);
       tone = audioContext.createBiquadFilter();
       tone.type = 'lowpass';
+      tone.frequency.value = 20000;
       panner = audioContext.createStereoPanner?.();
       audioContext.createMediaElementSource(player).connect(tone);
       if (panner) tone.connect(panner).connect(analyser);
@@ -176,9 +234,15 @@ async function load() {
       requestAnimationFrame(reactToAudio);
     }
     audioContext?.resume().catch(() => {});
+  }
+
+  shuffle.onclick = () => {
+    resumeAudio();
     startRandomPair();
   };
+  player.addEventListener('play', resumeAudio);
   player.addEventListener('playing', () => {
+    audioPlaying = true;
     status.textContent = '';
     if (showRunning && pendingArtwork) {
       segmentStart = player.currentTime;
@@ -187,6 +251,9 @@ async function load() {
       display();
     }
   });
+  for (const event of ['pause','waiting','ended','error','emptied']) {
+    player.addEventListener(event, () => { audioPlaying = false; });
+  }
   player.addEventListener('timeupdate', advanceWithAudio);
   player.addEventListener('seeked', () => {
     if (showRunning && !pendingArtwork) segmentStart = player.currentTime;
@@ -215,6 +282,7 @@ async function load() {
   };
   image.onerror = () => { status.textContent = 'The selected artwork could not load.'; };
   image.onload = () => {
+    sampleParticles();
     if (showRunning && !pendingArtwork) applyArtworkSound(true);
     if (showRunning && !reduceMotion.matches) {
       image.animate([{opacity:.35},{opacity:1}],{duration:550,easing:'ease-out'});
