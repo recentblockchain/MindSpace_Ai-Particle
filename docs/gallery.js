@@ -17,11 +17,22 @@ const media = file => './media/' + encodeURIComponent(file);
 const status = byId('status');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let still = reduceMotion.matches;
-const secondsPerArtwork = 8;
+const sceneMinimum = 10, sceneMaximum = 15, fadeSeconds = 1.1;
 const soundProfiles = {
   Rothko: {rate:.86, cutoff:1300, pan:-.2},
   Pollock: {rate:1.12, cutoff:4200, pan:.15},
   Krasner: {rate:1.01, cutoff:2700, pan:0},
+};
+const artworkStyles = {
+  Rothko: {span:.84, bend:.78, grain:.76},
+  Pollock: {span:1.02, bend:1.34, grain:1.28},
+  Krasner: {span:.95, bend:1.05, grain:1.03},
+};
+const recordingStyles = {
+  cage: {group:'Rothko', drift:.78, glow:.87},
+  drift: {group:'Rothko', drift:.91, glow:.96},
+  glass: {group:'Krasner', drift:1.11, glow:1.05},
+  reference: {group:'Pollock', drift:1.18, glow:1.12},
 };
 const cloud = byId('particles'), brush = cloud.getContext('2d');
 const stage = cloud.parentElement;
@@ -68,7 +79,7 @@ function sampleParticles() {
   artworkPhase = Math.random()*Math.PI*2;
 }
 
-function paintArtwork(bass, mids, treble, energy, time) {
+function paintArtwork(bass, mids, treble, energy, time, opacity, style) {
   if (!brush) return;
   const width = cloud.clientWidth, height = cloud.clientHeight;
   if (cloud.width !== width || cloud.height !== height) {
@@ -77,7 +88,7 @@ function paintArtwork(bass, mids, treble, energy, time) {
   }
   brush.clearRect(0,0,width,height);
   brush.globalCompositeOperation = 'lighter';
-  const scale = Math.min(width*.83,height*1.12);
+  const scale = Math.min(width*.83,height*1.12)*style.span;
   const flow = time*1.1;
   const yaw = .48*Math.sin(flow*.43+artworkPhase);
   const sinYaw = Math.sin(yaw), cosYaw = Math.cos(yaw);
@@ -88,10 +99,10 @@ function paintArtwork(bass, mids, treble, energy, time) {
     const fold = x*10 + y*1.25 - flow + artworkPhase;
     const ribbon = Math.sin(fold);
     const ridge = Math.pow(Math.max(0,Math.cos(x*9-flow*.79+artworkPhase)),7);
-    const scatter = Math.sin(phase+flow*5)*(.009+treble*.095);
+    const scatter = Math.sin(phase+flow*5)*(.009+treble*.095)*style.grain;
     const edge = 1-envelope;
     const sheetX = x*(1+bass*.4) + y*(.12+edge*.13)*Math.cos(fold) + scatter;
-    const sheetY = ribbon*(.1+mids*.16) + y*(.034+ridge*.18+bass*.1)
+    const sheetY = ribbon*(.1+mids*.16)*style.bend + y*(.034+ridge*.18+bass*.1)
       + x*edge*.26*Math.sin(fold*.6+depth*.35)
       + depth*(.025+ridge*.046) + scatter;
     const sheetZ = Math.cos(fold+flow*.37)*.27 + depth*(.028+treble*.14);
@@ -101,8 +112,8 @@ function paintArtwork(bass, mids, treble, energy, time) {
     const py = height/2 + scale*(projectedX*sinRoll+sheetY*cosRoll)*perspective;
     const size = (.52+light*.53+treble*.37)*perspective;
     const glow = .085 + ridge*.64 + energy*(.31+ridge*.3);
-    brush.globalAlpha = Math.min(.75,glow*(.32+light*.68)*(.06+envelope*.94));
-    brush.fillStyle = palette[Math.min(5,heat+Math.round(ridge*3))];
+    brush.globalAlpha = opacity*Math.min(.75,glow*(.32+light*.68)*(.06+envelope*.94));
+    brush.fillStyle = palette[Math.min(5,heat+Math.round(ridge*3+treble*.8))];
     brush.fillRect(px,py,size,size);
   }
   brush.globalAlpha = 1;
@@ -142,8 +153,9 @@ async function load() {
   const artworkIds = Object.keys(works);
   const trackIds = Object.keys(tracks);
   const shuffle = byId('shuffle');
-  let trackDeck = [], artworkDeck = [], segmentStart, pairRequest = 0;
+  let trackDeck = [], artworkDeck = [], segmentStart, fadeStart, pairRequest = 0;
   let showRunning = false, audioContext, analyser, samples, spectrum, tone, panner;
+  let output, prefetchedArtwork, lastTrack;
   let audioPlaying = false;
   let lastAudioTime, flow = 0, baseline = 0, pulse = 0;
   let rateVariation = 0;
@@ -171,6 +183,24 @@ async function load() {
     return artworkDeck.shift();
   }
 
+  function pairedRecording(group) {
+    if (!trackDeck.length) trackDeck = shuffled(trackIds, lastTrack ?? track.value);
+    const candidates = trackDeck.filter(id => id !== lastTrack);
+    const preferred = candidates.find(id => recordingStyles[id].group === group);
+    const id = (preferred && Math.random() < .72 ? preferred : candidates[0]) ?? trackDeck[0];
+    trackDeck.splice(trackDeck.indexOf(id),1);
+    lastTrack = id;
+    return id;
+  }
+
+  function prepareNextArtwork() {
+    if (!artworkDeck.length) artworkDeck = shuffled(artworkIds,artwork.value);
+    const next = works[artworkDeck[0]];
+    prefetchedArtwork = new Image();
+    prefetchedArtwork.src = media(next.animated && still ? next.poster : next.file);
+    prefetchedArtwork.decode().catch(() => {});
+  }
+
   function applyArtworkSound(sampleImage = false) {
     const work = works[artwork.value];
     const {rate, cutoff, pan} = soundProfiles[work.group];
@@ -195,22 +225,27 @@ async function load() {
     panner?.pan.setTargetAtTime(original ? 0 : pan+warmth*.45,now,.12);
   }
 
-  function advanceWithAudio() {
-    if (showRunning && !player.paused && segmentStart !== undefined &&
-        player.currentTime-segmentStart >= secondsPerArtwork) {
+  function advanceWithAudio(attack = 0) {
+    if (!showRunning || player.paused || player.seeking || segmentStart === undefined) return 1;
+    const now = player.currentTime;
+    const age = now-segmentStart;
+    if (fadeStart === undefined &&
+        (age >= sceneMaximum || (age >= sceneMinimum && attack > .075))) fadeStart = now;
+    const remaining = fadeStart === undefined ? 1 : 1-(now-fadeStart)/fadeSeconds;
+    if (remaining <= 0) {
       startRandomPair();
+      return 0;
     }
+    const opacity = Math.max(0,Math.min(1,age/fadeSeconds,remaining));
+    if (output) output.gain.setTargetAtTime(opacity,audioContext.currentTime,.045);
+    return opacity;
   }
 
   function reactToAudio() {
     if (!analyser) return;
     requestAnimationFrame(reactToAudio);
-    advanceWithAudio();
-    if (!audioPlaying || player.paused || player.seeking || player.ended ||
-        player.muted || player.volume === 0 ||
-        reduceMotion.matches || !brush || !particles.length) {
-      stage.classList.remove('audio-reactive');
-      brush?.clearRect(0,0,cloud.width,cloud.height);
+    if (!audioPlaying || player.paused || player.seeking || player.ended) {
+      if (!stage.classList.contains('scene-change')) stage.classList.remove('audio-reactive');
       lastAudioTime = undefined;
       baseline = pulse = 0;
       return;
@@ -237,29 +272,39 @@ async function load() {
     const attack = Math.max(0,energy-baseline-.055);
     baseline += (energy-baseline)*(1-Math.exp(-elapsed*4));
     pulse = Math.max(pulse*Math.exp(-elapsed*9),Math.min(1,attack*2.4));
-    flow += elapsed*(energy*1.45+bass*1.7+pulse*2.6);
+    const opacity = advanceWithAudio(attack);
+    const recording = recordingStyles[track.value] ?? recordingStyles.reference;
+    flow += elapsed*(energy*1.45+bass*1.7+pulse*2.6)*recording.drift;
+    if (!audioPlaying || player.muted || player.volume === 0 ||
+        reduceMotion.matches || !brush || !particles.length) {
+      stage.classList.remove('audio-reactive');
+      brush?.clearRect(0,0,cloud.width,cloud.height);
+      return;
+    }
     stage.classList.add('audio-reactive');
     paintArtwork(
       Math.min(1,bass+pulse*.48),
       Math.min(1,mids+pulse*.34),
       Math.min(1,treble+pulse*.19),
-      Math.min(1,energy+pulse*.27),
+      Math.min(1,(energy+pulse*.27)*recording.glow),
       flow,
+      opacity,
+      artworkStyles[works[artwork.value].group],
     );
   }
 
   async function startRandomPair() {
     const request = ++pairRequest;
-    if (!trackDeck.length) trackDeck = shuffled(trackIds, track.value);
+    if (audioPlaying && !reduceMotion.matches) stage.classList.add('scene-change');
     artwork.value = randomArtwork(artwork.value);
-    segmentStart = undefined;
+    segmentStart = fadeStart = undefined;
     audioPlaying = false;
     flow = 0;
     lastAudioTime = undefined;
     baseline = pulse = 0;
     player.pause();
     referenceFilm.pause();
-    track.value = trackDeck.shift();
+    track.value = pairedRecording(works[artwork.value].group);
     player.removeAttribute('src');
     player.load();
     showRunning = true;
@@ -272,17 +317,21 @@ async function load() {
     } catch {
       if (request !== pairRequest) return;
       showRunning = false;
+      stage.classList.remove('scene-change');
       status.textContent = 'The selected artwork could not load. Select Shuffle again to retry.';
       return;
     }
     if (request !== pairRequest || !gallery.open) return;
     if (!particles.length) sampleParticles();
+    if (output) output.gain.setValueAtTime(0,audioContext.currentTime);
     player.src = media(tracks[track.value].file) + '#t=' + Math.floor(Math.random()*45);
     applyArtworkSound(true);
+    prepareNextArtwork();
     try {
       await player.play();
     } catch (error) {
       if (request === pairRequest && error.name !== 'AbortError') {
+        stage.classList.remove('scene-change');
         status.textContent = 'Press Play to start the selected recording.';
       }
     }
@@ -300,10 +349,11 @@ async function load() {
       tone.type = 'lowpass';
       tone.frequency.value = 20000;
       panner = audioContext.createStereoPanner?.();
+      output = audioContext.createGain();
       audioContext.createMediaElementSource(player).connect(tone);
       if (panner) tone.connect(panner).connect(analyser);
       else tone.connect(analyser);
-      analyser.connect(audioContext.destination);
+      analyser.connect(output).connect(audioContext.destination);
       requestAnimationFrame(reactToAudio);
     }
     audioContext?.resume().catch(() => {});
@@ -320,16 +370,23 @@ async function load() {
     if (showRunning && segmentStart === undefined) {
       segmentStart = player.currentTime;
     }
+    stage.classList.remove('scene-change');
   });
   for (const event of ['pause','waiting','ended','error','emptied']) {
     player.addEventListener(event, () => { audioPlaying = false; });
   }
-  player.addEventListener('timeupdate', advanceWithAudio);
+  player.addEventListener('timeupdate', () => {
+    if (!analyser) advanceWithAudio();
+  });
   player.addEventListener('seeked', () => {
-    if (showRunning && segmentStart !== undefined) segmentStart = player.currentTime;
+    if (showRunning && segmentStart !== undefined) {
+      segmentStart = player.currentTime;
+      fadeStart = undefined;
+    }
   });
   player.addEventListener('ended', () => { if (showRunning) startRandomPair(); });
   player.addEventListener('error', () => {
+    stage.classList.remove('scene-change');
     if (track.value) status.textContent = 'The selected recording could not load.';
   });
 
@@ -338,10 +395,12 @@ async function load() {
   track.onchange = () => {
     pairRequest++;
     showRunning = false;
-    segmentStart = undefined;
+    segmentStart = fadeStart = undefined;
     flow = 0;
     shuffle.textContent = 'Start random show';
     status.textContent = '';
+    stage.classList.remove('scene-change');
+    if (output) output.gain.setTargetAtTime(1,audioContext.currentTime,.045);
     player.pause();
     const selected = tracks[track.value];
     if (selected) player.src = media(selected.file);
