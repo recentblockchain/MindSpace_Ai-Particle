@@ -3,11 +3,15 @@ const byId = id => document.getElementById(id);
 const artwork = byId('artwork'), track = byId('track'), image = byId('image');
 const player = byId('player'), projection = byId('projection'), motion = byId('motion');
 const referenceFilm = byId('reference-film');
+const reference = byId('reference');
 const gallery = byId('interactive-gallery');
 referenceFilm.addEventListener('play', () => player.pause());
 player.addEventListener('play', () => referenceFilm.pause());
 gallery.addEventListener('toggle', () => {
   if (!gallery.open) player.pause();
+});
+reference.addEventListener('toggle', () => {
+  if (!reference.open) referenceFilm.pause();
 });
 const media = file => './media/' + encodeURIComponent(file);
 const status = byId('status');
@@ -52,7 +56,7 @@ function sampleParticles() {
   }
 }
 
-function paintParticles(bass, mids, treble, energy, time) {
+function paintArtwork(bass, mids, treble, energy, time) {
   if (!brush) return;
   const width = cloud.clientWidth, height = cloud.clientHeight;
   if (cloud.width !== width || cloud.height !== height) {
@@ -60,6 +64,21 @@ function paintParticles(bass, mids, treble, energy, time) {
     cloud.height = height;
   }
   brush.clearRect(0,0,width,height);
+  const sourceWidth = image.naturalWidth, sourceHeight = image.naturalHeight;
+  const fit = Math.min(width/sourceWidth,height/sourceHeight)*(1+energy*.07+bass*.1);
+  const artworkWidth = sourceWidth*fit, artworkHeight = sourceHeight*fit;
+  const left = (width-artworkWidth)/2, top = (height-artworkHeight)/2;
+  const bands = Math.min(36,sourceHeight);
+  cloud.style.filter = `brightness(${1+energy*.22}) saturate(${1+treble*.55})`;
+  for (let band = 0; band < bands; band++) {
+    const y = band/bands;
+    const sourceY = Math.floor(y*sourceHeight);
+    const sourceBottom = Math.floor((band+1)*sourceHeight/bands);
+    const bend = Math.sin(y*8-time*3)*mids*artworkWidth*.105;
+    const ripple = Math.sin(y*27+time*5)*treble*artworkWidth*.035;
+    brush.drawImage(image,0,sourceY,sourceWidth,sourceBottom-sourceY,
+      left+bend+ripple,top+y*artworkHeight,artworkWidth,artworkHeight/bands+.5);
+  }
   brush.globalCompositeOperation = 'lighter';
   const scale = Math.min(width*.8,height*1.22);
   const flow = time*.95;
@@ -80,7 +99,7 @@ function paintParticles(bass, mids, treble, energy, time) {
     const py = height/2 + scale*sheetY*perspective;
     const size = (.6+light*.65+treble*.65)*perspective;
     const glow = .19 + plume*.56 + energy*1.1;
-    brush.globalAlpha = Math.min(1,glow*(.28+light*.72)*(.16+envelope*.84));
+    brush.globalAlpha = Math.min(.7,glow*(.28+light*.72)*(.16+envelope*.84)*.55);
     brush.fillStyle = color;
     brush.fillRect(px,py,size,size);
   }
@@ -184,9 +203,8 @@ async function load() {
     advanceWithAudio();
     if (!audioPlaying || player.paused || player.seeking || player.ended ||
         player.muted || player.volume === 0 ||
-        reduceMotion.matches || !particles.length) {
+        reduceMotion.matches || !brush || !image.complete || !image.naturalWidth) {
       stage.classList.remove('audio-reactive');
-      image.style.removeProperty('--audio-scale');
       brush?.clearRect(0,0,cloud.width,cloud.height);
       return;
     }
@@ -204,8 +222,7 @@ async function load() {
     };
     const energy = Math.min(1,Math.sqrt(rms*player.volume)*2);
     stage.classList.add('audio-reactive');
-    image.style.setProperty('--audio-scale', String(1 + energy*.04));
-    paintParticles(
+    paintArtwork(
       bandLevel(35,220)*energy,
       bandLevel(220,1800)*energy,
       bandLevel(1800,7500)*energy,

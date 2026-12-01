@@ -1,7 +1,7 @@
 # MindSpace_Ai-Particle
 ## Mindscape artwork and music gallery
 
-[Open MindSpace_Ai-Particle](https://recentblockchain.github.io/MindSpace_Ai-Particle/) and press **Play** to watch the supplied particle film with its original soundtrack. The browser version contains both tracks in a single MP4 and preserves the film's timing.
+[Open MindSpace_Ai-Particle](https://recentblockchain.github.io/MindSpace_Ai-Particle/) and select **Start random show**, or choose an artwork and recording and press **Play**. Bass expands the image, midrange bends it, and treble adds ripples and drifting particles. Pause playback to see the original artwork.
 
-Expand **Interactive artwork and music gallery** to choose an artwork and recording or start the random show. The gallery renders a particle cloud from the selected artwork and animates it with the selected recording.
+Expand **Original particle cloud film** to watch the supplied film with its original soundtrack.
 
