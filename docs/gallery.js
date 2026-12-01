@@ -29,7 +29,13 @@ const raster = document.createElement('canvas');
 const sampleSize = 128;
 raster.width = raster.height = sampleSize;
 const pixels = raster.getContext('2d', {willReadFrequently:true});
-const emberColors = ['#9d1405','#eb2d08','#ff5609','#ff890e','#ffc329','#ffe768'];
+const ribbonPalettes = {
+  ember: ['#9d1405','#eb2d08','#ff5609','#ff890e','#ffc329','#ffe768'],
+  ice: ['#12314c','#245c86','#4e9ac5','#8dd5e8','#d5eee3','#ffe8a2'],
+  violet: ['#31115d','#6128a6','#8d51e2','#c068f5','#fc8de5','#ffdc95'],
+};
+let palette = ribbonPalettes.ember;
+let artworkPhase = 0;
 let particles = [];
 
 function sampleParticles() {
@@ -38,12 +44,15 @@ function sampleParticles() {
   pixels.drawImage(image,0,0,sampleSize,sampleSize);
   const data = pixels.getImageData(0,0,sampleSize,sampleSize).data;
   particles = [];
+  let warmth = 0, violet = 0;
   for (let row = 0; row < sampleSize; row++) {
     for (let column = 0; column < sampleSize; column++) {
       const offset = 4*(row*sampleSize+column);
       const red = data[offset], green = data[offset+1], blue = data[offset+2];
+      if (data[offset+3] < 32) continue;
       const light = (.2126*red+.7152*green+.0722*blue)/255;
-      if (data[offset+3] < 32 || light < .025) continue;
+      warmth += red-blue;
+      violet += Math.min(red,blue)-green;
       const x = (column + Math.random()) / sampleSize - .5;
       const y = 2*(row + Math.random()) / sampleSize - 1;
       particles.push({
@@ -54,6 +63,9 @@ function sampleParticles() {
       });
     }
   }
+  palette = violet > particles.length*6 ? ribbonPalettes.violet
+    : warmth < -particles.length*5 ? ribbonPalettes.ice : ribbonPalettes.ember;
+  artworkPhase = Math.random()*Math.PI*2;
 }
 
 function paintArtwork(bass, mids, treble, energy, time) {
@@ -67,25 +79,30 @@ function paintArtwork(bass, mids, treble, energy, time) {
   brush.globalCompositeOperation = 'lighter';
   const scale = Math.min(width*.83,height*1.12);
   const flow = time*1.1;
-  const yaw = .48*Math.sin(flow*.43);
+  const yaw = .48*Math.sin(flow*.43+artworkPhase);
   const sinYaw = Math.sin(yaw), cosYaw = Math.cos(yaw);
+  const roll = .42*Math.sin(flow*.31+artworkPhase);
+  const sinRoll = Math.sin(roll), cosRoll = Math.cos(roll);
   for (const {x,y,depth,phase,heat,light} of particles) {
     const envelope = 1-2*Math.abs(x);
-    const fold = x*10 + y*1.25 - flow;
+    const fold = x*10 + y*1.25 - flow + artworkPhase;
     const ribbon = Math.sin(fold);
-    const ridge = Math.pow(Math.max(0,Math.cos(x*9-flow*.79)),7);
+    const ridge = Math.pow(Math.max(0,Math.cos(x*9-flow*.79+artworkPhase)),7);
     const scatter = Math.sin(phase+flow*5)*(.009+treble*.095);
-    const sheetX = x*(1+bass*.4) + y*.19*Math.cos(fold) + scatter;
-    const sheetY = ribbon*(.1+mids*.16) + y*(.05+ridge*.18+bass*.1)
+    const edge = 1-envelope;
+    const sheetX = x*(1+bass*.4) + y*(.12+edge*.13)*Math.cos(fold) + scatter;
+    const sheetY = ribbon*(.1+mids*.16) + y*(.034+ridge*.18+bass*.1)
+      + x*edge*.26*Math.sin(fold*.6+depth*.35)
       + depth*(.025+ridge*.046) + scatter;
     const sheetZ = Math.cos(fold+flow*.37)*.27 + depth*(.028+treble*.14);
     const perspective = 1/(1.25 - (sheetZ*cosYaw-sheetX*sinYaw)*.72);
-    const px = width/2 + scale*(sheetX*cosYaw+sheetZ*sinYaw)*perspective;
-    const py = height/2 + scale*sheetY*perspective;
+    const projectedX = sheetX*cosYaw+sheetZ*sinYaw;
+    const px = width/2 + scale*(projectedX*cosRoll-sheetY*sinRoll)*perspective;
+    const py = height/2 + scale*(projectedX*sinRoll+sheetY*cosRoll)*perspective;
     const size = (.52+light*.53+treble*.37)*perspective;
     const glow = .085 + ridge*.64 + energy*(.31+ridge*.3);
-    brush.globalAlpha = Math.min(.75,glow*(.22+light*.78)*(.06+envelope*.94));
-    brush.fillStyle = emberColors[Math.min(5,heat+Math.round(ridge*2.6))];
+    brush.globalAlpha = Math.min(.75,glow*(.32+light*.68)*(.06+envelope*.94));
+    brush.fillStyle = palette[Math.min(5,heat+Math.round(ridge*3))];
     brush.fillRect(px,py,size,size);
   }
   brush.globalAlpha = 1;
@@ -343,7 +360,7 @@ async function load() {
     if (document.fullscreenElement) await document.exitFullscreen();
     else if (projection.requestFullscreen) await projection.requestFullscreen();
   };
-  artwork.value = randomArtwork('');
+  artwork.value = artworkIds[Math.floor(Math.random()*artworkIds.length)];
   display();
   track.value = 'reference';
   track.onchange();

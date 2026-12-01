@@ -1,7 +1,7 @@
 # MindSpace_Ai-Particle
 ## Mindscape artwork and music gallery
 
-[Open MindSpace_Ai-Particle](https://recentblockchain.github.io/MindSpace_Ai-Particle/) and select **Start random show** to pair randomly selected artwork with excerpts from the recordings, including the original particle cloud soundtrack. Each image loads before its excerpt starts and responds to the music as it plays. Bass expands the cloud, midrange bends the ribbons, and treble scatters the glowing points. Sudden increases in volume make the cloud pulse. Pause playback to see the original artwork. For manual playback, choose an artwork and recording and press **Play**.
+[Open MindSpace_Ai-Particle](https://recentblockchain.github.io/MindSpace_Ai-Particle/) and select **Start random show**. The show cycles through every artwork in shuffled order and pairs each one with a music excerpt. Each image supplies the colors and brightness for a glowing particle cloud on a black stage. Bass expands the cloud, midrange bends its ribbons, and treble scatters the particles. Pause to see the original artwork, or choose an artwork and soundtrack to play manually.
 
 Expand **Original particle cloud film** to watch the supplied film with its original soundtrack.
 
