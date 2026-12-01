@@ -15,27 +15,31 @@ const soundProfiles = {
 const cloud = byId('particles'), brush = cloud.getContext('2d');
 const stage = cloud.parentElement;
 const raster = document.createElement('canvas');
-raster.width = raster.height = 72;
+const sampleSize = 96;
+raster.width = raster.height = sampleSize;
 const pixels = raster.getContext('2d', {willReadFrequently:true});
+const emberColors = ['#d7250a','#f34b0c','#ff7d15','#ffb32b','#ffe96b'];
 let particles = [];
 
 function sampleParticles() {
   if (!pixels || !image.naturalWidth) return;
-  pixels.clearRect(0,0,72,72);
-  pixels.drawImage(image,0,0,72,72);
-  const data = pixels.getImageData(0,0,72,72).data;
+  pixels.clearRect(0,0,sampleSize,sampleSize);
+  pixels.drawImage(image,0,0,sampleSize,sampleSize);
+  const data = pixels.getImageData(0,0,sampleSize,sampleSize).data;
   particles = [];
-  for (let row = 0; row < 72; row++) {
-    for (let column = 0; column < 72; column++) {
-      const offset = 4*(row*72+column);
+  for (let row = 0; row < sampleSize; row++) {
+    for (let column = 0; column < sampleSize; column++) {
+      const offset = 4*(row*sampleSize+column);
       const red = data[offset], green = data[offset+1], blue = data[offset+2];
-      const light = Math.max(red,green,blue)/255;
-      if (data[offset+3] < 32 || light < .07) continue;
-      const x = (column + Math.random()) / 72;
-      const y = (row + Math.random()) / 36 - 1;
+      const light = (.2126*red+.7152*green+.0722*blue)/255;
+      if (data[offset+3] < 32 || light < .025) continue;
+      const x = (column + Math.random()) / sampleSize - .5;
+      const y = 2*(row + Math.random()) / sampleSize - 1;
       particles.push({
-        x, y, light, phase: Math.random()*Math.PI*2,
-        color: `rgb(255,${Math.round(25+green*.73+light*30)},${Math.round(blue*.35)})`,
+        x, y, light,
+        depth: Math.random()*2-1,
+        phase: Math.random()*Math.PI*2,
+        color: emberColors[Math.min(4,Math.floor(light*4+Math.random()))],
       });
     }
   }
@@ -49,22 +53,32 @@ function paintParticles(bass, mids, treble, energy, time) {
     cloud.height = height;
   }
   brush.clearRect(0,0,width,height);
-  for (const {x,y,phase,color,light} of particles) {
-    const envelope = Math.sin(Math.PI*x);
-    const fold = x*11 - time*1.8 + y*2;
-    const center = .5 + Math.sin(fold)*(.055+mids*.16);
-    const spread = (.055+bass*.18)*envelope;
-    const scatter = Math.sin(phase+time*5)*treble*.055;
-    const size = .55+light*.85+treble*.8;
-    brush.globalAlpha = Math.min(1,(.13+energy*.8)*envelope*light*(1.1-Math.abs(y)*.65));
+  brush.globalCompositeOperation = 'lighter';
+  const scale = Math.min(width*.8,height*1.22);
+  const flow = time*.95;
+  const yaw = .33*Math.sin(flow*.57);
+  const sinYaw = Math.sin(yaw), cosYaw = Math.cos(yaw);
+  for (const {x,y,depth,phase,color,light} of particles) {
+    const envelope = 1-2*Math.abs(x);
+    const fold = x*8.5 + y*.85 - flow;
+    const curl = Math.sin(fold);
+    const lift = Math.cos(fold*1.3+flow*.7);
+    const plume = Math.pow(Math.max(0,Math.cos(x*9-flow)),4);
+    const scatter = Math.sin(phase+flow*5)*treble*.14;
+    const sheetX = x*(1+bass*.5) + y*.17*Math.cos(fold) + scatter;
+    const sheetY = curl*(.075+mids*.19) + y*(.055+plume*.17+bass*.13) + scatter;
+    const sheetZ = lift*.24 + depth*(.025+treble*.1);
+    const perspective = 1/(1.25 - (sheetZ*cosYaw-sheetX*sinYaw)*.72);
+    const px = width/2 + scale*(sheetX*cosYaw+sheetZ*sinYaw)*perspective;
+    const py = height/2 + scale*sheetY*perspective;
+    const size = (.6+light*.65+treble*.65)*perspective;
+    const glow = .19 + plume*.56 + energy*1.1;
+    brush.globalAlpha = Math.min(1,glow*(.28+light*.72)*(.16+envelope*.84));
     brush.fillStyle = color;
-    brush.fillRect(
-      width*(.5+(x-.5)*(.57+bass*.19)+Math.cos(fold)*y*.14+scatter),
-      height*(center+y*spread+scatter),
-      size,size,
-    );
+    brush.fillRect(px,py,size,size);
   }
   brush.globalAlpha = 1;
+  brush.globalCompositeOperation = 'source-over';
 }
 
 function shuffled(source, previous) {
@@ -181,7 +195,7 @@ async function load() {
       for (let bin = start; bin < end; bin++) sum += spectrum[bin];
       return end > start ? sum/((end-start)*255) : 0;
     };
-    const energy = Math.min(1,rms*5*player.volume);
+    const energy = Math.min(1,Math.sqrt(rms*player.volume)*2);
     stage.classList.add('audio-reactive');
     image.style.setProperty('--audio-scale', String(1 + energy*.04));
     paintParticles(
