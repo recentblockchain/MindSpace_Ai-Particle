@@ -106,7 +106,7 @@ function shuffled(source, previous) {
 }
 
 async function load() {
-  const response = await fetch('./media/catalog.json');
+  const response = await fetch('./media/catalog.json?v=2');
   if (!response.ok) throw new Error('The gallery catalog could not load.');
   const {artwork: works, tracks} = await response.json();
   const groups = new Map();
@@ -122,11 +122,13 @@ async function load() {
   track.add(new Option('Choose a recording', ''));
   for (const [id, item] of Object.entries(tracks)) track.add(new Option(item.label, id));
 
-  const artworkIds = Object.keys(works), trackIds = Object.keys(tracks);
+  const artworkIds = Object.keys(works);
+  const trackIds = Object.keys(tracks).filter(id => id !== 'reference');
   const shuffle = byId('shuffle');
   let trackDeck = [], artworkDeck = [], pendingArtwork, segmentStart;
   let showRunning = false, audioContext, analyser, samples, spectrum, tone, panner;
   let audioPlaying = false;
+  let lastAudioTime, flow = 0, baseline = 0, pulse = 0;
   let rateVariation = 0;
   const colorSample = document.createElement('canvas');
   colorSample.width = colorSample.height = 16;
@@ -191,6 +193,8 @@ async function load() {
         reduceMotion.matches || !brush || !particles.length) {
       stage.classList.remove('audio-reactive');
       brush?.clearRect(0,0,cloud.width,cloud.height);
+      lastAudioTime = undefined;
+      baseline = pulse = 0;
       return;
     }
     analyser.getFloatTimeDomainData(samples);
@@ -206,13 +210,23 @@ async function load() {
       return end > start ? sum/((end-start)*255) : 0;
     };
     const energy = Math.min(1,Math.sqrt(rms*player.volume)*2);
+    const bass = bandLevel(35,220)*energy;
+    const mids = bandLevel(220,1800)*energy;
+    const treble = bandLevel(1800,7500)*energy;
+    const audioTime = player.currentTime;
+    const elapsed = Math.max(0,Math.min(.05,audioTime-(lastAudioTime ?? audioTime)));
+    lastAudioTime = audioTime;
+    const attack = Math.max(0,energy-baseline-.055);
+    baseline += (energy-baseline)*(1-Math.exp(-elapsed*4));
+    pulse = Math.max(pulse*Math.exp(-elapsed*9),Math.min(1,attack*2.4));
+    flow += elapsed*(energy*1.45+bass*1.7+pulse*2.6);
     stage.classList.add('audio-reactive');
     paintArtwork(
-      bandLevel(35,220)*energy,
-      bandLevel(220,1800)*energy,
-      bandLevel(1800,7500)*energy,
-      energy,
-      player.currentTime,
+      Math.min(1,bass+pulse*.48),
+      Math.min(1,mids+pulse*.34),
+      Math.min(1,treble+pulse*.19),
+      Math.min(1,energy+pulse*.27),
+      flow,
     );
   }
 
@@ -222,6 +236,7 @@ async function load() {
     pendingArtwork = nextArtwork;
     segmentStart = undefined;
     audioPlaying = false;
+    flow = 0;
     track.value = trackDeck.shift();
     player.src = media(tracks[track.value].file) + '#t=' + Math.floor(Math.random()*45);
     showRunning = true;
@@ -292,6 +307,7 @@ async function load() {
     showRunning = false;
     pendingArtwork = undefined;
     segmentStart = undefined;
+    flow = 0;
     shuffle.textContent = 'Start random show';
     status.textContent = '';
     player.pause();
@@ -317,6 +333,8 @@ async function load() {
   };
   artwork.value = randomArtwork('');
   display();
+  track.value = 'reference';
+  track.onchange();
   shuffle.disabled = false;
   status.textContent = '';
 }

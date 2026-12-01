@@ -100,6 +100,10 @@
     }
   },
   "tracks": {
+    "reference": {
+      "label": "Original particle cloud soundtrack",
+      "file": "ar-particle-cloud.m4a"
+    },
     "cage": {
       "label": "Cage · Ryoanji",
       "file": "demo_cage_ryoanji.wav"
