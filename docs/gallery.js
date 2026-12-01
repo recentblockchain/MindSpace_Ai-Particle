@@ -35,6 +35,7 @@ const recordingStyles = {
   reference: {group:'Pollock', drift:1.18, glow:1.12},
 };
 const cloud = byId('particles'), brush = cloud.getContext('2d');
+const frequency = byId('frequency'), frequencyBrush = frequency.getContext('2d');
 const stage = cloud.parentElement;
 const raster = document.createElement('canvas');
 const sampleSize = 128;
@@ -89,23 +90,23 @@ function paintArtwork(bass, mids, treble, energy, time, opacity, style) {
   brush.clearRect(0,0,width,height);
   const sourceWidth = image.naturalWidth, sourceHeight = image.naturalHeight;
   const fit = Math.min(width/sourceWidth,height/sourceHeight);
-  const zoom = .92 + bass*.19 + energy*.06;
+  const zoom = .94 + bass*.035 + energy*.02;
   const imageWidth = sourceWidth*fit*zoom, imageHeight = sourceHeight*fit*zoom;
   const left = (width-imageWidth)/2, top = (height-imageHeight)/2;
   const bandCount = Math.min(32,sourceHeight);
   const bandHeight = imageHeight/bandCount;
   const phase = time*3.4+artworkPhase;
-  brush.globalAlpha = .76 + .24*opacity;
+  brush.globalAlpha = .94 + .06*opacity;
   for (let band = 0; band < bandCount; band++) {
     const y = band/bandCount;
     const sourceY = Math.floor(y*sourceHeight);
     const sourceBottom = Math.floor((band+1)*sourceHeight/bandCount);
-    const sweep = Math.sin(y*8-phase)*mids*.12*style.bend;
-    const ripple = Math.sin(y*28+phase*1.6)*treble*.04*style.grain;
+    const sweep = Math.sin(y*8-phase)*mids*.025*style.bend;
+    const ripple = Math.sin(y*28+phase*1.6)*treble*.009*style.grain;
     brush.drawImage(image,0,sourceY,sourceWidth,sourceBottom-sourceY,
       left+(sweep+ripple)*imageWidth,top+band*bandHeight,imageWidth,bandHeight+.5);
   }
-  cloud.style.filter = `brightness(${1+energy*.15}) saturate(${1+treble*.36})`;
+  cloud.style.filter = `brightness(${1+energy*.07}) saturate(${1+treble*.14})`;
   brush.globalCompositeOperation = 'lighter';
   const scale = Math.min(width*.83,height*1.12)*style.span;
   const flow = time*1.1;
@@ -131,7 +132,7 @@ function paintArtwork(bass, mids, treble, energy, time, opacity, style) {
     const py = height/2 + scale*(projectedX*sinRoll+sheetY*cosRoll)*perspective;
     const size = (.52+light*.53+treble*.37)*perspective;
     const glow = .085 + ridge*.64 + energy*(.31+ridge*.3);
-    brush.globalAlpha = opacity*Math.min(.75,glow*(.32+light*.68)*(.06+envelope*.94));
+    brush.globalAlpha = opacity*Math.min(.42,glow*(.32+light*.68)*(.06+envelope*.94)*.55);
     brush.fillStyle = palette[Math.min(5,heat+Math.round(ridge*3+treble*.8))];
     brush.fillRect(px,py,size,size);
   }
@@ -140,14 +141,15 @@ function paintArtwork(bass, mids, treble, energy, time, opacity, style) {
 }
 
 function paintSpectrum(spectrum, binHz) {
-  const width = cloud.width, height = cloud.height;
-  const count = 56, gutter = width*.045;
-  const step = (width-2*gutter)/count;
-  const base = height-Math.min(30,height*.08);
-  const range = Math.min(76,height*.2);
+  if (!frequencyBrush) return;
+  const width = frequency.clientWidth, height = frequency.clientHeight;
+  if (frequency.width !== width || frequency.height !== height) {
+    frequency.width = width;
+    frequency.height = height;
+  }
+  frequencyBrush.clearRect(0,0,width,height);
+  const count = 56, step = width/count;
   const maxHz = Math.min(8000,spectrum.length*binHz);
-  brush.fillStyle = 'rgba(4,8,17,.7)';
-  brush.fillRect(gutter-5,base-range-5,width-2*gutter+10,range+12);
   for (let bar = 0; bar < count; bar++) {
     const low = 40*Math.pow(maxHz/40,bar/count);
     const high = 40*Math.pow(maxHz/40,(bar+1)/count);
@@ -155,9 +157,9 @@ function paintSpectrum(spectrum, binHz) {
     const end = Math.min(spectrum.length,Math.max(start+1,Math.round(high/binHz)));
     let peak = 0;
     for (let bin = start; bin < end; bin++) peak = Math.max(peak,spectrum[bin]);
-    const barHeight = 1+(range-1)*peak/255;
-    brush.fillStyle = low < 220 ? '#ffbb61' : low < 1800 ? '#89daf6' : '#d3a2ff';
-    brush.fillRect(gutter+bar*step,base-barHeight,step*.68,barHeight);
+    const barHeight = 1+(height-1)*peak/255;
+    frequencyBrush.fillStyle = low < 220 ? '#ffbb61' : low < 1800 ? '#89daf6' : '#d3a2ff';
+    frequencyBrush.fillRect(bar*step,height-barHeight,step*.68,barHeight);
   }
 }
 
