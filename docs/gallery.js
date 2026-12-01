@@ -87,6 +87,25 @@ function paintArtwork(bass, mids, treble, energy, time, opacity, style) {
     cloud.height = height;
   }
   brush.clearRect(0,0,width,height);
+  const sourceWidth = image.naturalWidth, sourceHeight = image.naturalHeight;
+  const fit = Math.min(width/sourceWidth,height/sourceHeight);
+  const zoom = .92 + bass*.19 + energy*.06;
+  const imageWidth = sourceWidth*fit*zoom, imageHeight = sourceHeight*fit*zoom;
+  const left = (width-imageWidth)/2, top = (height-imageHeight)/2;
+  const bandCount = Math.min(32,sourceHeight);
+  const bandHeight = imageHeight/bandCount;
+  const phase = time*3.4+artworkPhase;
+  brush.globalAlpha = .76 + .24*opacity;
+  for (let band = 0; band < bandCount; band++) {
+    const y = band/bandCount;
+    const sourceY = Math.floor(y*sourceHeight);
+    const sourceBottom = Math.floor((band+1)*sourceHeight/bandCount);
+    const sweep = Math.sin(y*8-phase)*mids*.12*style.bend;
+    const ripple = Math.sin(y*28+phase*1.6)*treble*.04*style.grain;
+    brush.drawImage(image,0,sourceY,sourceWidth,sourceBottom-sourceY,
+      left+(sweep+ripple)*imageWidth,top+band*bandHeight,imageWidth,bandHeight+.5);
+  }
+  cloud.style.filter = `brightness(${1+energy*.15}) saturate(${1+treble*.36})`;
   brush.globalCompositeOperation = 'lighter';
   const scale = Math.min(width*.83,height*1.12)*style.span;
   const flow = time*1.1;
@@ -262,7 +281,8 @@ async function load() {
       for (let bin = start; bin < end; bin++) sum += spectrum[bin];
       return end > start ? sum/((end-start)*255) : 0;
     };
-    const energy = Math.min(1,Math.sqrt(rms*player.volume)*2);
+    const decibels = 20*Math.log10(Math.max(.00001,rms*player.volume));
+    const energy = Math.max(0,Math.min(1,(decibels+64)/52));
     const bass = bandLevel(35,220)*energy;
     const mids = bandLevel(220,1800)*energy;
     const treble = bandLevel(1800,7500)*energy;
@@ -276,12 +296,11 @@ async function load() {
     const recording = recordingStyles[track.value] ?? recordingStyles.reference;
     flow += elapsed*(energy*1.45+bass*1.7+pulse*2.6)*recording.drift;
     if (!audioPlaying || player.muted || player.volume === 0 ||
-        reduceMotion.matches || !brush || !particles.length) {
+        reduceMotion.matches || !brush || !image.complete || !image.naturalWidth) {
       stage.classList.remove('audio-reactive');
       brush?.clearRect(0,0,cloud.width,cloud.height);
       return;
     }
-    stage.classList.add('audio-reactive');
     paintArtwork(
       Math.min(1,bass+pulse*.48),
       Math.min(1,mids+pulse*.34),
@@ -291,6 +310,7 @@ async function load() {
       opacity,
       artworkStyles[works[artwork.value].group],
     );
+    stage.classList.add('audio-reactive');
   }
 
   async function startRandomPair() {
