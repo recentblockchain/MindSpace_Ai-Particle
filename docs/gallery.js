@@ -139,6 +139,28 @@ function paintArtwork(bass, mids, treble, energy, time, opacity, style) {
   brush.globalCompositeOperation = 'source-over';
 }
 
+function paintSpectrum(spectrum, binHz) {
+  const width = cloud.width, height = cloud.height;
+  const count = 56, gutter = width*.045;
+  const step = (width-2*gutter)/count;
+  const base = height-Math.min(30,height*.08);
+  const range = Math.min(76,height*.2);
+  const maxHz = Math.min(8000,spectrum.length*binHz);
+  brush.fillStyle = 'rgba(4,8,17,.7)';
+  brush.fillRect(gutter-5,base-range-5,width-2*gutter+10,range+12);
+  for (let bar = 0; bar < count; bar++) {
+    const low = 40*Math.pow(maxHz/40,bar/count);
+    const high = 40*Math.pow(maxHz/40,(bar+1)/count);
+    const start = Math.min(spectrum.length-1,Math.round(low/binHz));
+    const end = Math.min(spectrum.length,Math.max(start+1,Math.round(high/binHz)));
+    let peak = 0;
+    for (let bin = start; bin < end; bin++) peak = Math.max(peak,spectrum[bin]);
+    const barHeight = 1+(range-1)*peak/255;
+    brush.fillStyle = low < 220 ? '#ffbb61' : low < 1800 ? '#89daf6' : '#d3a2ff';
+    brush.fillRect(gutter+bar*step,base-barHeight,step*.68,barHeight);
+  }
+}
+
 function shuffled(source, previous) {
   const cards = [...source];
   for (let i = cards.length - 1; i > 0; i--) {
@@ -310,6 +332,7 @@ async function load() {
       opacity,
       artworkStyles[works[artwork.value].group],
     );
+    paintSpectrum(spectrum,binHz);
     stage.classList.add('audio-reactive');
   }
 
