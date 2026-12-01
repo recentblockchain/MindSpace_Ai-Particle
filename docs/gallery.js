@@ -2,6 +2,13 @@
 const byId = id => document.getElementById(id);
 const artwork = byId('artwork'), track = byId('track'), image = byId('image');
 const player = byId('player'), projection = byId('projection'), motion = byId('motion');
+const referenceFilm = byId('reference-film');
+const gallery = byId('interactive-gallery');
+referenceFilm.addEventListener('play', () => player.pause());
+player.addEventListener('play', () => referenceFilm.pause());
+gallery.addEventListener('toggle', () => {
+  if (!gallery.open) player.pause();
+});
 const media = file => './media/' + encodeURIComponent(file);
 const status = byId('status');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
