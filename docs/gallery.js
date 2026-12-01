@@ -26,10 +26,10 @@ const soundProfiles = {
 const cloud = byId('particles'), brush = cloud.getContext('2d');
 const stage = cloud.parentElement;
 const raster = document.createElement('canvas');
-const sampleSize = 96;
+const sampleSize = 128;
 raster.width = raster.height = sampleSize;
 const pixels = raster.getContext('2d', {willReadFrequently:true});
-const emberColors = ['#d7250a','#f34b0c','#ff7d15','#ffb32b','#ffe96b'];
+const emberColors = ['#9d1405','#eb2d08','#ff5609','#ff890e','#ffc329','#ffe768'];
 let particles = [];
 
 function sampleParticles() {
@@ -50,7 +50,7 @@ function sampleParticles() {
         x, y, light,
         depth: Math.random()*2-1,
         phase: Math.random()*Math.PI*2,
-        color: emberColors[Math.min(4,Math.floor(light*4+Math.random()))],
+        heat: Math.round(light*2 + Math.random()),
       });
     }
   }
@@ -64,43 +64,28 @@ function paintArtwork(bass, mids, treble, energy, time) {
     cloud.height = height;
   }
   brush.clearRect(0,0,width,height);
-  const sourceWidth = image.naturalWidth, sourceHeight = image.naturalHeight;
-  const fit = Math.min(width/sourceWidth,height/sourceHeight)*(1+energy*.07+bass*.1);
-  const artworkWidth = sourceWidth*fit, artworkHeight = sourceHeight*fit;
-  const left = (width-artworkWidth)/2, top = (height-artworkHeight)/2;
-  const bands = Math.min(36,sourceHeight);
-  cloud.style.filter = `brightness(${1+energy*.22}) saturate(${1+treble*.55})`;
-  for (let band = 0; band < bands; band++) {
-    const y = band/bands;
-    const sourceY = Math.floor(y*sourceHeight);
-    const sourceBottom = Math.floor((band+1)*sourceHeight/bands);
-    const bend = Math.sin(y*8-time*3)*mids*artworkWidth*.105;
-    const ripple = Math.sin(y*27+time*5)*treble*artworkWidth*.035;
-    brush.drawImage(image,0,sourceY,sourceWidth,sourceBottom-sourceY,
-      left+bend+ripple,top+y*artworkHeight,artworkWidth,artworkHeight/bands+.5);
-  }
   brush.globalCompositeOperation = 'lighter';
-  const scale = Math.min(width*.8,height*1.22);
-  const flow = time*.95;
-  const yaw = .33*Math.sin(flow*.57);
+  const scale = Math.min(width*.83,height*1.12);
+  const flow = time*1.1;
+  const yaw = .48*Math.sin(flow*.43);
   const sinYaw = Math.sin(yaw), cosYaw = Math.cos(yaw);
-  for (const {x,y,depth,phase,color,light} of particles) {
+  for (const {x,y,depth,phase,heat,light} of particles) {
     const envelope = 1-2*Math.abs(x);
-    const fold = x*8.5 + y*.85 - flow;
-    const curl = Math.sin(fold);
-    const lift = Math.cos(fold*1.3+flow*.7);
-    const plume = Math.pow(Math.max(0,Math.cos(x*9-flow)),4);
-    const scatter = Math.sin(phase+flow*5)*treble*.14;
-    const sheetX = x*(1+bass*.5) + y*.17*Math.cos(fold) + scatter;
-    const sheetY = curl*(.075+mids*.19) + y*(.055+plume*.17+bass*.13) + scatter;
-    const sheetZ = lift*.24 + depth*(.025+treble*.1);
+    const fold = x*10 + y*1.25 - flow;
+    const ribbon = Math.sin(fold);
+    const ridge = Math.pow(Math.max(0,Math.cos(x*9-flow*.79)),7);
+    const scatter = Math.sin(phase+flow*5)*(.009+treble*.095);
+    const sheetX = x*(1+bass*.4) + y*.19*Math.cos(fold) + scatter;
+    const sheetY = ribbon*(.1+mids*.16) + y*(.05+ridge*.18+bass*.1)
+      + depth*(.025+ridge*.046) + scatter;
+    const sheetZ = Math.cos(fold+flow*.37)*.27 + depth*(.028+treble*.14);
     const perspective = 1/(1.25 - (sheetZ*cosYaw-sheetX*sinYaw)*.72);
     const px = width/2 + scale*(sheetX*cosYaw+sheetZ*sinYaw)*perspective;
     const py = height/2 + scale*sheetY*perspective;
-    const size = (.6+light*.65+treble*.65)*perspective;
-    const glow = .19 + plume*.56 + energy*1.1;
-    brush.globalAlpha = Math.min(.7,glow*(.28+light*.72)*(.16+envelope*.84)*.55);
-    brush.fillStyle = color;
+    const size = (.52+light*.53+treble*.37)*perspective;
+    const glow = .085 + ridge*.64 + energy*(.31+ridge*.3);
+    brush.globalAlpha = Math.min(.75,glow*(.22+light*.78)*(.06+envelope*.94));
+    brush.fillStyle = emberColors[Math.min(5,heat+Math.round(ridge*2.6))];
     brush.fillRect(px,py,size,size);
   }
   brush.globalAlpha = 1;
@@ -203,7 +188,7 @@ async function load() {
     advanceWithAudio();
     if (!audioPlaying || player.paused || player.seeking || player.ended ||
         player.muted || player.volume === 0 ||
-        reduceMotion.matches || !brush || !image.complete || !image.naturalWidth) {
+        reduceMotion.matches || !brush || !particles.length) {
       stage.classList.remove('audio-reactive');
       brush?.clearRect(0,0,cloud.width,cloud.height);
       return;
