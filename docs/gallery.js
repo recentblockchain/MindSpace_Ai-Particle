@@ -5,6 +5,8 @@ const player = byId('player'), projection = byId('projection'), motion = byId('m
 const referenceFilm = byId('reference-film');
 const reference = byId('reference');
 const gallery = byId('interactive-gallery');
+const staticView = byId('static-view');
+staticView.checked = new URLSearchParams(location.search).get('view') === 'static';
 referenceFilm.addEventListener('play', () => player.pause());
 player.addEventListener('play', () => referenceFilm.pause());
 gallery.addEventListener('toggle', () => {
@@ -210,12 +212,12 @@ async function load() {
   function display() {
     const work = works[artwork.value];
     image.alt = work.label;
-    const next = media(work.animated && still ? work.poster : work.file);
+    const next = media(work.animated && (still || staticView.checked) ? work.poster : work.file);
     if (image.getAttribute('src') !== next) {
       particles = [];
       image.src = next;
     }
-    motion.hidden = !work.animated;
+    motion.hidden = !work.animated || staticView.checked;
     motion.textContent = still ? 'Play animation' : 'Show still frame';
     byId('caption').textContent = work.label;
     byId('download').href = media(work.file);
@@ -241,7 +243,7 @@ async function load() {
     if (!artworkDeck.length) artworkDeck = shuffled(artworkIds,artwork.value);
     const next = works[artworkDeck[0]];
     prefetchedArtwork = new Image();
-    prefetchedArtwork.src = media(next.animated && still ? next.poster : next.file);
+    prefetchedArtwork.src = media(next.animated && (still || staticView.checked) ? next.poster : next.file);
     prefetchedArtwork.decode().catch(() => {});
   }
 
@@ -290,6 +292,7 @@ async function load() {
     requestAnimationFrame(reactToAudio);
     if (!audioPlaying || player.paused || player.seeking || player.ended) {
       if (!stage.classList.contains('scene-change')) stage.classList.remove('audio-reactive');
+      frequency.classList.remove('spectrum-active');
       lastAudioTime = undefined;
       baseline = pulse = 0;
       return;
@@ -320,8 +323,10 @@ async function load() {
     const opacity = advanceWithAudio(attack);
     const recording = recordingStyles[track.value] ?? recordingStyles.reference;
     flow += elapsed*(energy*1.45+bass*1.7+pulse*2.6)*recording.drift;
-    if (!audioPlaying || player.muted || player.volume === 0 ||
-        reduceMotion.matches || !brush || !image.complete || !image.naturalWidth) {
+    const showSpectrum = audioPlaying && !player.muted && player.volume > 0 && !reduceMotion.matches;
+    frequency.classList.toggle('spectrum-active',showSpectrum);
+    if (showSpectrum) paintSpectrum(spectrum,binHz);
+    if (!showSpectrum || staticView.checked || !brush || !image.complete || !image.naturalWidth) {
       stage.classList.remove('audio-reactive');
       brush?.clearRect(0,0,cloud.width,cloud.height);
       return;
@@ -335,14 +340,13 @@ async function load() {
       opacity,
       artworkStyles[works[artwork.value].group],
     );
-    paintSpectrum(spectrum,binHz);
     stage.classList.add('audio-reactive');
   }
 
   async function startRandomPair(reuseSelection = false) {
     const request = ++pairRequest;
     openingPair = false;
-    if (audioPlaying && !reduceMotion.matches) stage.classList.add('scene-change');
+    if (audioPlaying && !reduceMotion.matches && !staticView.checked) stage.classList.add('scene-change');
     if (!reuseSelection) artwork.value = randomArtwork(artwork.value);
     segmentStart = fadeStart = undefined;
     audioPlaying = false;
@@ -440,6 +444,7 @@ async function load() {
   });
 
   artwork.onchange = display;
+  staticView.onchange = display;
   motion.onclick = () => { still = !still; display(); };
   track.onchange = () => {
     pairRequest++;
