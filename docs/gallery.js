@@ -101,12 +101,12 @@ function paintArtwork(bass, mids, treble, energy, time, opacity, style) {
     const y = band/bandCount;
     const sourceY = Math.floor(y*sourceHeight);
     const sourceBottom = Math.floor((band+1)*sourceHeight/bandCount);
-    const sweep = Math.sin(y*8-phase)*mids*.025*style.bend;
-    const ripple = Math.sin(y*28+phase*1.6)*treble*.009*style.grain;
+    const sweep = Math.sin(y*8-phase)*mids*.04*style.bend;
+    const ripple = Math.sin(y*28+phase*1.6)*treble*.014*style.grain;
     brush.drawImage(image,0,sourceY,sourceWidth,sourceBottom-sourceY,
       left+(sweep+ripple)*imageWidth,top+band*bandHeight,imageWidth,bandHeight+.5);
   }
-  cloud.style.filter = `brightness(${1+energy*.07}) saturate(${1+treble*.14})`;
+  cloud.style.filter = `brightness(${1+energy*.09}) saturate(${1+treble*.21})`;
   brush.globalCompositeOperation = 'lighter';
   const scale = Math.min(width*.83,height*1.12)*style.span;
   const flow = time*1.1;
@@ -200,6 +200,7 @@ async function load() {
   let showRunning = false, audioContext, analyser, samples, spectrum, tone, panner;
   let output, prefetchedArtwork, lastTrack;
   let audioPlaying = false;
+  let openingPair = false;
   let lastAudioTime, flow = 0, baseline = 0, pulse = 0;
   let rateVariation = 0;
   const colorSample = document.createElement('canvas');
@@ -338,10 +339,11 @@ async function load() {
     stage.classList.add('audio-reactive');
   }
 
-  async function startRandomPair() {
+  async function startRandomPair(reuseSelection = false) {
     const request = ++pairRequest;
+    openingPair = false;
     if (audioPlaying && !reduceMotion.matches) stage.classList.add('scene-change');
-    artwork.value = randomArtwork(artwork.value);
+    if (!reuseSelection) artwork.value = randomArtwork(artwork.value);
     segmentStart = fadeStart = undefined;
     audioPlaying = false;
     flow = 0;
@@ -349,7 +351,7 @@ async function load() {
     baseline = pulse = 0;
     player.pause();
     referenceFilm.pause();
-    track.value = pairedRecording(works[artwork.value].group);
+    if (!reuseSelection) track.value = pairedRecording(works[artwork.value].group);
     player.removeAttribute('src');
     player.load();
     showRunning = true;
@@ -371,7 +373,6 @@ async function load() {
     if (output) output.gain.setValueAtTime(0,audioContext.currentTime);
     player.src = media(tracks[track.value].file) + '#t=' + Math.floor(Math.random()*45);
     applyArtworkSound(true);
-    prepareNextArtwork();
     try {
       await player.play();
     } catch (error) {
@@ -406,14 +407,17 @@ async function load() {
 
   shuffle.onclick = () => {
     resumeAudio();
-    startRandomPair();
+    startRandomPair(openingPair);
   };
   player.addEventListener('play', resumeAudio);
   player.addEventListener('playing', () => {
     audioPlaying = true;
+    openingPair = false;
     status.textContent = '';
     if (showRunning && segmentStart === undefined) {
       segmentStart = player.currentTime;
+      shuffle.textContent = 'Shuffle again';
+      prepareNextArtwork();
     }
     stage.classList.remove('scene-change');
   });
@@ -439,6 +443,7 @@ async function load() {
   motion.onclick = () => { still = !still; display(); };
   track.onchange = () => {
     pairRequest++;
+    openingPair = false;
     showRunning = false;
     segmentStart = fadeStart = undefined;
     flow = 0;
@@ -464,10 +469,11 @@ async function load() {
     if (document.fullscreenElement) await document.exitFullscreen();
     else if (projection.requestFullscreen) await projection.requestFullscreen();
   };
-  artwork.value = artworkIds[Math.floor(Math.random()*artworkIds.length)];
+  artwork.value = randomArtwork('');
   display();
-  track.value = 'reference';
+  track.value = pairedRecording(works[artwork.value].group);
   track.onchange();
+  openingPair = showRunning = true;
   shuffle.disabled = false;
   status.textContent = '';
 }
